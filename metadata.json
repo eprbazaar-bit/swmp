@@ -1,0 +1,6 @@
+{
+  "name": "SWM EPR BAZAAR",
+  "description": "Private digital platform by Nyanvi EcoClean Private Limited for Solid Waste Management (SWM) registration assistance, Bulk Waste Generator compliance, waste processing facility documentation, and recycling channel partnerships via ScrapLine.in.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

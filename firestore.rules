@@ -1,0 +1,1139 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny all unauthenticated and unmatched access
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Global Primitives & Role-Based Access Control (RBAC) Helpers
+    // -------------------------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isBootstrapSuperAdmin() {
+      return isVerified() && request.auth.token.email == 'ajaykumartiwari609@gmail.com';
+    }
+
+    function hasUserDoc() {
+      return isSignedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function userRole() {
+      return isBootstrapSuperAdmin()
+        ? 'SUPER_ADMIN'
+        : (hasUserDoc() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.active == true
+            ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role
+            : 'NONE');
+    }
+
+    function isSuperAdmin() {
+      return isVerified() && userRole() == 'SUPER_ADMIN';
+    }
+
+    function isAdmin() {
+      return isVerified() && userRole() in ['SUPER_ADMIN', 'ADMIN'];
+    }
+
+    function isComplianceStaff() {
+      return isVerified() && userRole() in ['SUPER_ADMIN', 'ADMIN', 'COMPLIANCE_MANAGER'];
+    }
+
+    function isDocStaff() {
+      return isVerified() && userRole() in ['SUPER_ADMIN', 'ADMIN', 'COMPLIANCE_MANAGER', 'DOCUMENTATION_EXECUTIVE'];
+    }
+
+    function isFinanceStaff() {
+      return isVerified() && userRole() in ['SUPER_ADMIN', 'ADMIN', 'FINANCE_MANAGER'];
+    }
+
+    function isAnyStaff() {
+      return isVerified() && userRole() in [
+        'SUPER_ADMIN',
+        'ADMIN',
+        'COMPLIANCE_MANAGER',
+        'DOCUMENTATION_EXECUTIVE',
+        'CUSTOMER_SUPPORT',
+        'FINANCE_MANAGER'
+      ];
+    }
+
+    function isOptString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isReqString(data, field, minLen, maxLen) {
+      return (field in data) && data[field] is string && data[field].size() >= minLen && data[field].size() <= maxLen;
+    }
+
+    function isOptHttpUrl(data, field, maxLen) {
+      return !(field in data)
+        || data[field] == ''
+        || (data[field] is string && data[field].size() <= maxLen && data[field].matches('^https?://.*'));
+    }
+
+    // -------------------------------------------------------------------------
+    // Entity Validation Blueprints (invoked on both create and update)
+    // -------------------------------------------------------------------------
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'active', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'role', 'active',
+          'twoFactorEnabled', 'twoFactorSecret', 'customerId', 'createdAt', 'updatedAt'
+        ])
+        && isReqString(data, 'uid', 1, 128)
+        && isReqString(data, 'email', 3, 200)
+        && isReqString(data, 'displayName', 1, 120)
+        && data.role in [
+          'SUPER_ADMIN', 'ADMIN', 'COMPLIANCE_MANAGER',
+          'DOCUMENTATION_EXECUTIVE', 'CUSTOMER_SUPPORT', 'FINANCE_MANAGER', 'CUSTOMER'
+        ]
+        && data.active is bool
+        && (!('twoFactorEnabled' in data) || data.twoFactorEnabled is bool)
+        && isOptString(data, 'twoFactorSecret', 64)
+        && isOptString(data, 'customerId', 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEmployee(data) {
+      return data.keys().hasAll([
+          'employeeId', 'fullName', 'email', 'role', 'active', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'employeeId', 'uid', 'fullName', 'email', 'phone', 'role',
+          'department', 'active', 'twoFactorRequired', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isReqString(data, 'employeeId', 1, 64)
+        && isOptString(data, 'uid', 128)
+        && isReqString(data, 'fullName', 1, 120)
+        && isReqString(data, 'email', 3, 200)
+        && isOptString(data, 'phone', 32)
+        && data.role in [
+          'SUPER_ADMIN', 'ADMIN', 'COMPLIANCE_MANAGER',
+          'DOCUMENTATION_EXECUTIVE', 'CUSTOMER_SUPPORT', 'FINANCE_MANAGER'
+        ]
+        && isOptString(data, 'department', 80)
+        && data.active is bool
+        && (!('twoFactorRequired' in data) || data.twoFactorRequired is bool)
+        && isReqString(data, 'createdBy', 1, 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCustomer(data) {
+      return data.keys().hasAll([
+          'customerId', 'companyName', 'contactPerson', 'mobileNumber', 'email',
+          'businessType', 'state', 'district', 'city', 'registrationCategory',
+          'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'customerId', 'customerUid', 'companyName', 'contactPerson', 'mobileNumber', 'email',
+          'gstNumber', 'panNumber', 'businessType', 'state', 'district', 'city',
+          'registrationCategory', 'assignedExecutiveId', 'assignedExecutiveName',
+          'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isReqString(data, 'customerId', 1, 64)
+        && isOptString(data, 'customerUid', 128)
+        && isReqString(data, 'companyName', 1, 180)
+        && isReqString(data, 'contactPerson', 1, 120)
+        && isReqString(data, 'mobileNumber', 8, 32)
+        && isReqString(data, 'email', 3, 200)
+        && isOptString(data, 'gstNumber', 20)
+        && isOptString(data, 'panNumber', 20)
+        && isReqString(data, 'businessType', 1, 120)
+        && isReqString(data, 'state', 1, 80)
+        && isReqString(data, 'district', 1, 80)
+        && isReqString(data, 'city', 1, 80)
+        && isReqString(data, 'registrationCategory', 1, 100)
+        && isOptString(data, 'assignedExecutiveId', 128)
+        && isOptString(data, 'assignedExecutiveName', 120)
+        && isReqString(data, 'createdBy', 1, 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isOfficialStatus(status) {
+      return status in [
+        'Submitted to Government Authority',
+        'Under Official Authority Review',
+        'Officially Approved',
+        'Officially Rejected'
+      ];
+    }
+
+    function isValidApplication(data) {
+      return data.keys().hasAll([
+          'applicationId', 'customerId', 'companyName', 'state',
+          'applicationCategory', 'status', 'statusTrack',
+          'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'applicationId', 'customerId', 'customerUid', 'companyName', 'state',
+          'applicationCategory', 'assignedExecutiveId', 'assignedExecutiveName',
+          'targetCompletionDate', 'internalNotes', 'status', 'statusTrack',
+          'officialEvidenceRef', 'officialEvidenceNote', 'checklist',
+          'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isReqString(data, 'applicationId', 1, 64)
+        && isReqString(data, 'customerId', 1, 128)
+        && isOptString(data, 'customerUid', 128)
+        && isReqString(data, 'companyName', 1, 180)
+        && isReqString(data, 'state', 1, 80)
+        && data.applicationCategory in [
+          'Bulk Waste Generator', 'Waste Processing Facility', 'MRF', 'RDF',
+          'Composting Facility', 'Biogas / CBG', 'Waste-to-Energy', 'Integrated SWM', 'Other'
+        ]
+        && isOptString(data, 'assignedExecutiveId', 128)
+        && isOptString(data, 'assignedExecutiveName', 120)
+        && isOptString(data, 'targetCompletionDate', 32)
+        && isOptString(data, 'internalNotes', 4000)
+        && data.status in [
+          'New Enquiry', 'Customer Created', 'Documentation Pending', 'Documents Received',
+          'Under Internal Review', 'Correction Required', 'Ready for Customer Confirmation',
+          'Ready for Official Submission', 'Submitted to Government Authority',
+          'Under Official Authority Review', 'Officially Approved', 'Officially Rejected',
+          'Assistance Completed'
+        ]
+        && data.statusTrack in ['Internal Assistance', 'Official Authority']
+        && isOptString(data, 'officialEvidenceRef', 300)
+        && isOptString(data, 'officialEvidenceNote', 1000)
+        && (!isOfficialStatus(data.status) || (isReqString(data, 'officialEvidenceRef', 3, 300) && data.statusTrack == 'Official Authority'))
+        && (!('checklist' in data) || (data.checklist is list && data.checklist.size() <= 25 && (data.checklist.size() == 0 || data.checklist[0] is string)))
+        && isReqString(data, 'createdBy', 1, 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDocument(data) {
+      return data.keys().hasAll([
+          'documentId', 'applicationId', 'customerId', 'companyName', 'category',
+          'status', 'storageType', 'malwareScanStatus', 'currentVersion', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'documentId', 'applicationId', 'customerId', 'customerUid', 'companyName', 'category',
+          'status', 'fileName', 'mimeType', 'fileSize', 'storageType', 'storagePath',
+          'malwareScanStatus', 'currentVersion', 'internalComments', 'customerFeedback',
+          'uploadedByUid', 'verifiedByUid', 'createdAt', 'updatedAt'
+        ])
+        && isReqString(data, 'documentId', 1, 64)
+        && isReqString(data, 'applicationId', 1, 128)
+        && isReqString(data, 'customerId', 1, 128)
+        && isOptString(data, 'customerUid', 128)
+        && isReqString(data, 'companyName', 1, 180)
+        && data.category in [
+          'PAN Card', 'GST Certificate', 'CIN Certificate', 'Company Incorporation Certificate',
+          'Address Proof', 'Authorization Letter', 'Consent to Establish', 'Consent to Operate',
+          'SPCB/PCC Authorization', 'Environmental Clearance', 'Facility Layout',
+          'Machinery Details', 'Waste Management Agreement', 'Other Supporting Documents'
+        ]
+        && data.status in ['Not Uploaded', 'Uploaded', 'Under Review', 'Verified', 'Correction Required', 'Rejected']
+        && isOptString(data, 'fileName', 240)
+        && isOptString(data, 'mimeType', 120)
+        && (!('fileSize' in data) || (data.fileSize is number && data.fileSize >= 0 && data.fileSize <= 10485760))
+        && data.storageType in ['firebase_storage', 'private_vault', 'none']
+        && isOptString(data, 'storagePath', 400)
+        && data.malwareScanStatus in ['Pending Scan', 'Verified Clean', 'Flagged']
+        && data.currentVersion is number && data.currentVersion >= 0 && data.currentVersion <= 200
+        && isOptString(data, 'internalComments', 2000)
+        && isOptString(data, 'customerFeedback', 1000)
+        && isOptString(data, 'uploadedByUid', 128)
+        && isOptString(data, 'verifiedByUid', 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDocumentVersion(data) {
+      return data.keys().hasAll([
+          'versionNumber', 'fileName', 'mimeType', 'fileSize', 'storageType', 'uploadedByUid', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'versionNumber', 'fileName', 'mimeType', 'fileSize', 'storageType',
+          'storagePath', 'vaultDataUrl', 'uploadedByUid', 'uploadedByName',
+          'customerUid', 'note', 'createdAt'
+        ])
+        && data.versionNumber is number && data.versionNumber >= 1 && data.versionNumber <= 200
+        && isReqString(data, 'fileName', 1, 240)
+        && isReqString(data, 'mimeType', 1, 120)
+        && data.fileSize is number && data.fileSize > 0 && data.fileSize <= 10485760
+        && data.storageType in ['firebase_storage', 'private_vault']
+        && isOptString(data, 'storagePath', 400)
+        && isOptString(data, 'vaultDataUrl', 950000)
+        && isReqString(data, 'uploadedByUid', 1, 128)
+        && isOptString(data, 'uploadedByName', 120)
+        && isOptString(data, 'customerUid', 128)
+        && isOptString(data, 'note', 500)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidTask(data) {
+      return data.keys().hasAll([
+          'title', 'assignedToName', 'priority', 'dueDate', 'status', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title', 'applicationId', 'customerId', 'assignedToUid', 'assignedToName',
+          'priority', 'dueDate', 'description', 'status', 'completionNotes',
+          'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isReqString(data, 'title', 1, 180)
+        && isOptString(data, 'applicationId', 128)
+        && isOptString(data, 'customerId', 128)
+        && isOptString(data, 'assignedToUid', 128)
+        && isReqString(data, 'assignedToName', 1, 120)
+        && data.priority in ['Low', 'Medium', 'High', 'Urgent']
+        && isReqString(data, 'dueDate', 1, 32)
+        && isOptString(data, 'description', 2000)
+        && data.status in ['Pending', 'In Progress', 'Waiting for Customer', 'Completed']
+        && isOptString(data, 'completionNotes', 2000)
+        && isReqString(data, 'createdBy', 1, 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInvoice(data) {
+      return data.keys().hasAll([
+          'invoiceNumber', 'customerId', 'companyName', 'serviceDescription',
+          'professionalServiceFee', 'gstAmount', 'totalAmount', 'paidAmount',
+          'refundedAmount', 'status', 'dueDate', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'invoiceNumber', 'customerId', 'customerUid', 'applicationId', 'companyName',
+          'serviceDescription', 'professionalServiceFee', 'gstAmount', 'estimatedGovFeeNote',
+          'totalAmount', 'paidAmount', 'refundedAmount', 'status', 'dueDate',
+          'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isReqString(data, 'invoiceNumber', 1, 64)
+        && isReqString(data, 'customerId', 1, 128)
+        && isOptString(data, 'customerUid', 128)
+        && isOptString(data, 'applicationId', 128)
+        && isReqString(data, 'companyName', 1, 180)
+        && isReqString(data, 'serviceDescription', 1, 300)
+        && data.professionalServiceFee is number && data.professionalServiceFee >= 0 && data.professionalServiceFee <= 100000000
+        && data.gstAmount is number && data.gstAmount >= 0 && data.gstAmount <= 100000000
+        && (!('estimatedGovFeeNote' in data) || (data.estimatedGovFeeNote is number && data.estimatedGovFeeNote >= 0 && data.estimatedGovFeeNote <= 100000000))
+        && data.totalAmount is number && data.totalAmount >= 0 && data.totalAmount <= 200000000
+        && data.paidAmount is number && data.paidAmount >= 0 && data.paidAmount <= 200000000
+        && data.refundedAmount is number && data.refundedAmount >= 0 && data.refundedAmount <= 200000000
+        && data.status in ['Pending', 'Partially Paid', 'Paid', 'Refunded']
+        && isReqString(data, 'dueDate', 1, 32)
+        && isReqString(data, 'createdBy', 1, 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPayment(data) {
+      return data.keys().hasAll([
+          'invoiceId', 'invoiceNumber', 'customerId', 'companyName',
+          'entryType', 'amount', 'paymentMode', 'paymentDate', 'recordedBy', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'invoiceId', 'invoiceNumber', 'customerId', 'customerUid', 'companyName',
+          'entryType', 'amount', 'paymentMode', 'referenceNo', 'paymentDate',
+          'notes', 'recordedBy', 'createdAt'
+        ])
+        && isReqString(data, 'invoiceId', 1, 128)
+        && isReqString(data, 'invoiceNumber', 1, 64)
+        && isReqString(data, 'customerId', 1, 128)
+        && isOptString(data, 'customerUid', 128)
+        && isReqString(data, 'companyName', 1, 180)
+        && data.entryType in ['Payment', 'Refund']
+        && data.amount is number && data.amount > 0 && data.amount <= 200000000
+        && data.paymentMode in ['Bank Transfer / NEFT', 'UPI', 'Cheque', 'Card', 'Other']
+        && isOptString(data, 'referenceNo', 120)
+        && isReqString(data, 'paymentDate', 1, 32)
+        && isOptString(data, 'notes', 1000)
+        && isReqString(data, 'recordedBy', 1, 128)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll([
+          'kind', 'title', 'message', 'read', 'status', 'createdByUid', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'recipientUid', 'customerId', 'applicationId', 'kind', 'title',
+          'message', 'read', 'status', 'createdByUid', 'createdByName', 'createdAt'
+        ])
+        && isOptString(data, 'recipientUid', 128)
+        && isOptString(data, 'customerId', 128)
+        && isOptString(data, 'applicationId', 128)
+        && data.kind in [
+          'Status Update', 'Document Request', 'Compliance Reminder',
+          'Support Request', 'Payment Reminder', 'Annual Return Update',
+          'Quotation Update', 'Deadline Alert'
+        ]
+        && isReqString(data, 'title', 1, 180)
+        && isReqString(data, 'message', 1, 2000)
+        && data.read is bool
+        && data.status in ['Open', 'Resolved']
+        && isReqString(data, 'createdByUid', 1, 128)
+        && isOptString(data, 'createdByName', 120)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll([
+          'actorUid', 'actorRole', 'action', 'entityType', 'entityId', 'summary', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'actorUid', 'actorEmail', 'actorRole', 'action', 'entityType', 'entityId', 'summary', 'createdAt'
+        ])
+        && isReqString(data, 'actorUid', 1, 128)
+        && data.actorUid == request.auth.uid
+        && isOptString(data, 'actorEmail', 200)
+        && isReqString(data, 'actorRole', 1, 64)
+        && isReqString(data, 'action', 1, 120)
+        && isReqString(data, 'entityType', 1, 64)
+        && isReqString(data, 'entityId', 1, 128)
+        && isReqString(data, 'summary', 1, 600)
+        && data.createdAt is timestamp;
+    }
+
+    // Phase 4 Validation Blueprints
+    function isValidComplianceEvent(data) {
+      return data.keys().hasAll([
+          'eventId', 'title', 'category', 'priority', 'dueDate', 'financialYear',
+          'customerId', 'companyName', 'status', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'eventId', 'title', 'category', 'priority', 'dueDate', 'financialYear',
+          'customerId', 'customerUid', 'companyName', 'applicationId',
+          'assignedStaffUid', 'assignedStaffName', 'status', 'notificationSourceRef',
+          'notes', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isReqString(data, 'eventId', 1, 64)
+        && isReqString(data, 'title', 1, 180)
+        && data.category in [
+          'BWG Registration', 'SWM Registration', 'Annual Returns',
+          'Authorization Renewals', 'Consent Renewals', 'Document Updates'
+        ]
+        && data.priority in ['Low', 'Medium', 'High', 'Urgent']
+        && isReqString(data, 'dueDate', 10, 32)
+        && isReqString(data, 'financialYear', 4, 32)
+        && isReqString(data, 'customerId', 1, 128)
+        && isOptString(data, 'customerUid', 128)
+        && isReqString(data, 'companyName', 1, 180)
+        && isOptString(data, 'applicationId', 128)
+        && isOptString(data, 'assignedStaffUid', 128)
+        && isOptString(data, 'assignedStaffName', 120)
+        && data.status in ['Upcoming', 'Overdue', 'Completed']
+        && isOptString(data, 'notificationSourceRef', 300)
+        && isOptString(data, 'notes', 2000)
+        && isReqString(data, 'createdBy', 1, 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAnnualReturn(data) {
+      return data.keys().hasAll([
+          'returnId', 'customerId', 'companyName', 'financialYear', 'entityCategory',
+          'wasteGeneratedMT', 'wasteProcessedMT', 'wasteRecycledMT', 'wasteDisposedMT',
+          'status', 'isDraft', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'returnId', 'customerId', 'customerUid', 'companyName', 'applicationId',
+          'financialYear', 'entityCategory', 'wasteGeneratedMT', 'wasteProcessedMT',
+          'wasteRecycledMT', 'wasteDisposedMT', 'otherWasteDetails', 'supportingDocIds',
+          'status', 'isDraft', 'officialEvidenceRef', 'officialSubmissionDate',
+          'internalReviewNotes', 'customerReviewNotes', 'assignedExecutiveName',
+          'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isReqString(data, 'returnId', 1, 64)
+        && isReqString(data, 'customerId', 1, 128)
+        && isOptString(data, 'customerUid', 128)
+        && isReqString(data, 'companyName', 1, 180)
+        && isOptString(data, 'applicationId', 128)
+        && isReqString(data, 'financialYear', 4, 32)
+        && isReqString(data, 'entityCategory', 1, 120)
+        && data.wasteGeneratedMT is number && data.wasteGeneratedMT >= 0 && data.wasteGeneratedMT <= 100000000
+        && data.wasteProcessedMT is number && data.wasteProcessedMT >= 0 && data.wasteProcessedMT <= 100000000
+        && data.wasteRecycledMT is number && data.wasteRecycledMT >= 0 && data.wasteRecycledMT <= 100000000
+        && data.wasteDisposedMT is number && data.wasteDisposedMT >= 0 && data.wasteDisposedMT <= 100000000
+        && isOptString(data, 'otherWasteDetails', 2000)
+        && (!('supportingDocIds' in data) || (data.supportingDocIds is list && data.supportingDocIds.size() <= 30 && (data.supportingDocIds.size() == 0 || data.supportingDocIds[0] is string)))
+        && data.status in [
+          'Draft In Progress', 'Under Internal Review', 'Correction Required',
+          'Draft Ready for Customer Review', 'Ready for Official Filing', 'Officially Submitted'
+        ]
+        && data.isDraft is bool
+        && isOptString(data, 'officialEvidenceRef', 300)
+        && isOptString(data, 'officialSubmissionDate', 32)
+        && (data.status != 'Officially Submitted' || (isReqString(data, 'officialEvidenceRef', 3, 300) && data.isDraft == false))
+        && isOptString(data, 'internalReviewNotes', 2000)
+        && isOptString(data, 'customerReviewNotes', 2000)
+        && isOptString(data, 'assignedExecutiveName', 120)
+        && isReqString(data, 'createdBy', 1, 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDocumentReview(data) {
+      return data.keys().hasAll([
+          'reviewId', 'fileName', 'mimeType', 'fileSize', 'detectedDocumentType',
+          'overallStatus', 'sharedWithCustomer', 'checkedByUid', 'checkedByName',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'reviewId', 'customerId', 'customerUid', 'companyName', 'applicationId',
+          'linkedDocumentId', 'fileName', 'mimeType', 'fileSize', 'expectedCategory',
+          'detectedDocumentType', 'confidenceNote', 'extractedTextSummary',
+          'keyFields', 'findings', 'overallStatus', 'reviewerNotes',
+          'sharedWithCustomer', 'checkedByUid', 'checkedByName',
+          'reviewedByUid', 'reviewedByName', 'createdAt', 'updatedAt'
+        ])
+        && isReqString(data, 'reviewId', 1, 64)
+        && isOptString(data, 'customerId', 128)
+        && isOptString(data, 'customerUid', 128)
+        && isOptString(data, 'companyName', 180)
+        && isOptString(data, 'applicationId', 128)
+        && isOptString(data, 'linkedDocumentId', 128)
+        && isReqString(data, 'fileName', 1, 240)
+        && isReqString(data, 'mimeType', 1, 120)
+        && data.fileSize is number && data.fileSize > 0 && data.fileSize <= 10485760
+        && isOptString(data, 'expectedCategory', 120)
+        && isReqString(data, 'detectedDocumentType', 1, 180)
+        && isOptString(data, 'confidenceNote', 1000)
+        && isOptString(data, 'extractedTextSummary', 6000)
+        && (!('keyFields' in data) || (data.keyFields is list && data.keyFields.size() <= 40 && (data.keyFields.size() == 0 || data.keyFields[0] is map)))
+        && (!('findings' in data) || (data.findings is list && data.findings.size() <= 40 && (data.findings.size() == 0 || data.findings[0] is map)))
+        && data.overallStatus in ['Preliminary AI Check Complete', 'Staff Verified', 'Correction Required']
+        && isOptString(data, 'reviewerNotes', 2000)
+        && data.sharedWithCustomer is bool
+        && isReqString(data, 'checkedByUid', 1, 128)
+        && isReqString(data, 'checkedByName', 1, 120)
+        && isOptString(data, 'reviewedByUid', 128)
+        && isOptString(data, 'reviewedByName', 120)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRegulatoryDoc(data) {
+      return data.keys().hasAll([
+          'docId', 'title', 'category', 'issuingAuthority', 'publicationDate',
+          'lastReviewedDate', 'status', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'docId', 'title', 'category', 'issuingAuthority', 'publicationDate',
+          'verifiedEffectiveDate', 'officialSourceUrl', 'lastReviewedDate', 'status',
+          'verificationNotice', 'summary', 'hasStaffReferenceFile', 'referenceFileName',
+          'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isReqString(data, 'docId', 1, 64)
+        && isReqString(data, 'title', 1, 320)
+        && data.category in [
+          'Solid Waste Management Rules, 2026', 'BWG Compliance',
+          'Waste Processing Facility Requirements', 'Annual Return Guidance',
+          'CPCB Guidelines', 'State Pollution Control Board Guidance',
+          'Official Forms and Notifications'
+        ]
+        && isReqString(data, 'issuingAuthority', 1, 180)
+        && isReqString(data, 'publicationDate', 1, 64)
+        && isOptString(data, 'verifiedEffectiveDate', 120)
+        && isOptHttpUrl(data, 'officialSourceUrl', 500)
+        && isReqString(data, 'lastReviewedDate', 1, 64)
+        && data.status in ['Current', 'Superseded', 'Draft']
+        && isOptString(data, 'verificationNotice', 500)
+        && isOptString(data, 'summary', 2000)
+        && (!('hasStaffReferenceFile' in data) || data.hasStaffReferenceFile is bool)
+        && isOptString(data, 'referenceFileName', 240)
+        && isReqString(data, 'createdBy', 1, 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRegulatoryRefFile(data) {
+      return data.keys().hasAll([
+          'fileName', 'mimeType', 'fileSize', 'storageType', 'uploadedByUid', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'fileName', 'mimeType', 'fileSize', 'storageType',
+          'storagePath', 'vaultDataUrl', 'uploadedByUid', 'uploadedByName', 'createdAt'
+        ])
+        && isReqString(data, 'fileName', 1, 240)
+        && isReqString(data, 'mimeType', 1, 120)
+        && data.fileSize is number && data.fileSize > 0 && data.fileSize <= 10485760
+        && data.storageType in ['firebase_storage', 'private_vault']
+        && isOptString(data, 'storagePath', 400)
+        && isOptString(data, 'vaultDataUrl', 950000)
+        && isReqString(data, 'uploadedByUid', 1, 128)
+        && isOptString(data, 'uploadedByName', 120)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidFeeCalculatorRecord(data) {
+      return data.keys().hasAll([
+          'recordId', 'customerUid', 'entityGroup', 'entityCategoryLabel',
+          'inputValue', 'inputUnit', 'slabLabel', 'manualVerificationRequired',
+          'registrationFeeInr', 'annualProcessingFeeInr', 'totalPortalFeeInr',
+          'amendmentFeePerTypeInr', 'guidelineSource', 'createdByUid', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'recordId', 'customerId', 'customerUid', 'companyName', 'entityGroup',
+          'entityCategoryLabel', 'inputValue', 'inputUnit', 'slabLabel',
+          'manualVerificationRequired', 'registrationFeeInr', 'annualProcessingFeeInr',
+          'totalPortalFeeInr', 'amendmentFeePerTypeInr', 'guidelineSource',
+          'createdByUid', 'createdAt'
+        ])
+        && isReqString(data, 'recordId', 1, 64)
+        && isOptString(data, 'customerId', 128)
+        && isReqString(data, 'customerUid', 1, 128)
+        && isOptString(data, 'companyName', 180)
+        && data.entityGroup in ['BWG', 'PROCESSING_FACILITY', 'SANITARY_LANDFILL']
+        && isReqString(data, 'entityCategoryLabel', 1, 200)
+        && data.inputValue is number && data.inputValue >= 0 && data.inputValue <= 100000000
+        && data.inputUnit in ['kg/day', 'TPD']
+        && isReqString(data, 'slabLabel', 1, 120)
+        && data.manualVerificationRequired is bool
+        && data.registrationFeeInr is number && data.registrationFeeInr >= 0 && data.registrationFeeInr <= 10000000
+        && data.annualProcessingFeeInr is number && data.annualProcessingFeeInr >= 0 && data.annualProcessingFeeInr <= 10000000
+        && data.totalPortalFeeInr is number && data.totalPortalFeeInr >= 0 && data.totalPortalFeeInr <= 20000000
+        && data.amendmentFeePerTypeInr is number && data.amendmentFeePerTypeInr >= 0 && data.amendmentFeePerTypeInr <= 100000
+        && isReqString(data, 'guidelineSource', 1, 180)
+        && isReqString(data, 'createdByUid', 1, 128)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidServiceFeeSetting(data) {
+      return data.keys().hasAll([
+          'serviceKey', 'serviceName', 'customQuotationRequired', 'active', 'updatedBy', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'serviceKey', 'serviceName', 'fixedServiceChargeInr', 'gstPercent',
+          'customQuotationRequired', 'serviceDescription', 'active', 'updatedBy', 'updatedAt'
+        ])
+        && isReqString(data, 'serviceKey', 1, 80)
+        && isReqString(data, 'serviceName', 1, 140)
+        && (!('fixedServiceChargeInr' in data) || data.fixedServiceChargeInr == null || (data.fixedServiceChargeInr is number && data.fixedServiceChargeInr >= 0 && data.fixedServiceChargeInr <= 100000000))
+        && (!('gstPercent' in data) || data.gstPercent == null || (data.gstPercent is number && data.gstPercent >= 0 && data.gstPercent <= 100))
+        && data.customQuotationRequired is bool
+        && isOptString(data, 'serviceDescription', 1000)
+        && data.active is bool
+        && isReqString(data, 'updatedBy', 1, 128)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidServiceQuotation(data) {
+      return data.keys().hasAll([
+          'quotationNumber', 'customerUid', 'companyName', 'serviceName',
+          'status', 'createdByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'quotationNumber', 'customerId', 'customerUid', 'companyName',
+          'contactEmail', 'contactPhone', 'serviceName', 'calculatorSummary',
+          'estimatedPortalFeeInr', 'eprServiceChargeInr', 'gstPercent', 'gstAmountInr',
+          'totalServiceQuotationInr', 'status', 'notes', 'createdByUid',
+          'createdAt', 'updatedAt'
+        ])
+        && isReqString(data, 'quotationNumber', 1, 64)
+        && isOptString(data, 'customerId', 128)
+        && isReqString(data, 'customerUid', 1, 128)
+        && isReqString(data, 'companyName', 1, 180)
+        && isOptString(data, 'contactEmail', 200)
+        && isOptString(data, 'contactPhone', 32)
+        && isReqString(data, 'serviceName', 1, 160)
+        && isOptString(data, 'calculatorSummary', 1000)
+        && (!('estimatedPortalFeeInr' in data) || (data.estimatedPortalFeeInr is number && data.estimatedPortalFeeInr >= 0 && data.estimatedPortalFeeInr <= 100000000))
+        && (!('eprServiceChargeInr' in data) || data.eprServiceChargeInr == null || (data.eprServiceChargeInr is number && data.eprServiceChargeInr >= 0 && data.eprServiceChargeInr <= 100000000))
+        && (!('gstPercent' in data) || (data.gstPercent is number && data.gstPercent >= 0 && data.gstPercent <= 100))
+        && (!('gstAmountInr' in data) || (data.gstAmountInr is number && data.gstAmountInr >= 0 && data.gstAmountInr <= 100000000))
+        && (!('totalServiceQuotationInr' in data) || data.totalServiceQuotationInr == null || (data.totalServiceQuotationInr is number && data.totalServiceQuotationInr >= 0 && data.totalServiceQuotationInr <= 200000000))
+        && data.status in ['Requested', 'Quoted', 'Approved', 'Declined', 'Converted to Invoice']
+        && isOptString(data, 'notes', 2000)
+        && isReqString(data, 'createdByUid', 1, 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection Rules (All 10 Phase 3 Collections + Private Document Versions)
+    // -------------------------------------------------------------------------
+
+    // 1. users: PII isolated strictly to owner or Admin
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+
+      // Prevent self-assigned privilege escalation on create
+      allow create: if isVerified() && isValidId(userId) && isValidUserProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isSuperAdmin()
+          || (isBootstrapSuperAdmin() && request.auth.uid == userId && incoming().uid == userId && incoming().role == 'SUPER_ADMIN')
+          || (request.auth.uid == userId && incoming().uid == userId && incoming().role == 'CUSTOMER' && incoming().active == true)
+        );
+
+      allow update: if isVerified() && isValidId(userId) && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isSuperAdmin()
+          || (
+            request.auth.uid == userId
+            && incoming().role == existing().role
+            && incoming().active == existing().active
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'twoFactorEnabled', 'twoFactorSecret', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isSuperAdmin() && isValidId(userId) && userId != request.auth.uid;
+    }
+
+    // 2. employees: Staff directory managed by Super Admin / Admin
+    match /employees/{employeeId} {
+      allow get: if isAnyStaff() && isValidId(employeeId);
+      allow list: if isAnyStaff();
+
+      allow create: if isAdmin() && isValidId(employeeId) && isValidEmployee(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (isSuperAdmin() || incoming().role != 'SUPER_ADMIN');
+
+      allow update: if isAdmin() && isValidId(employeeId) && isValidEmployee(incoming())
+        && incoming().employeeId == existing().employeeId
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (isSuperAdmin() || incoming().role != 'SUPER_ADMIN')
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'uid', 'fullName', 'email', 'phone', 'role', 'department', 'active', 'twoFactorRequired', 'updatedAt'
+        ]);
+
+      allow delete: if isSuperAdmin() && isValidId(employeeId);
+    }
+
+    // 3. customers: Staff-created records; customers can only read their own linked record
+    match /customers/{customerId} {
+      allow get: if isSignedIn() && isValidId(customerId)
+        && (isAnyStaff() || existing().customerUid == request.auth.uid);
+      allow list: if isSignedIn()
+        && (isAnyStaff() || resource.data.customerUid == request.auth.uid);
+
+      allow create: if isAdmin() && isValidId(customerId) && isValidCustomer(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAnyStaff() && isValidId(customerId) && isValidCustomer(incoming())
+        && incoming().customerId == existing().customerId
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            userRole() in ['COMPLIANCE_MANAGER', 'CUSTOMER_SUPPORT']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['contactPerson', 'mobileNumber', 'assignedExecutiveId', 'assignedExecutiveName', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isSuperAdmin() && isValidId(customerId);
+    }
+
+    // 4. applications: Central workflow tracking; statuses 9-12 gated by Compliance/Admin + official evidence
+    match /applications/{applicationId} {
+      allow get: if isSignedIn() && isValidId(applicationId)
+        && (isAnyStaff() || existing().customerUid == request.auth.uid);
+      allow list: if isSignedIn()
+        && (isAnyStaff() || resource.data.customerUid == request.auth.uid);
+
+      allow create: if isDocStaff() && isValidId(applicationId) && isValidApplication(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/customers/$(incoming().customerId))
+        && (!isOfficialStatus(incoming().status) || isComplianceStaff());
+
+      allow update: if isDocStaff() && isValidId(applicationId) && isValidApplication(incoming())
+        && incoming().applicationId == existing().applicationId
+        && incoming().customerId == existing().customerId
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (!isOfficialStatus(incoming().status) || isComplianceStaff())
+        && (existing().status != 'Assistance Completed' || isAdmin())
+        && (
+          isComplianceStaff()
+          || (
+            userRole() == 'DOCUMENTATION_EXECUTIVE'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'internalNotes', 'checklist', 'status', 'statusTrack', 'targetCompletionDate', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isSuperAdmin() && isValidId(applicationId);
+    }
+
+    // 5. documents & private versions subcollection (Zero public access)
+    match /documents/{documentId} {
+      allow get: if isSignedIn() && isValidId(documentId)
+        && (isAnyStaff() || existing().customerUid == request.auth.uid);
+      allow list: if isSignedIn()
+        && (isAnyStaff() || resource.data.customerUid == request.auth.uid);
+
+      allow create: if isVerified() && isValidId(documentId) && isValidDocument(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/applications/$(incoming().applicationId))
+        && (
+          isDocStaff()
+          || (
+            incoming().customerUid == request.auth.uid
+            && incoming().uploadedByUid == request.auth.uid
+            && incoming().status == 'Uploaded'
+            && (!('verifiedByUid' in incoming()) || incoming().verifiedByUid == '')
+            && get(/databases/$(database)/documents/applications/$(incoming().applicationId)).data.customerUid == request.auth.uid
+            && get(/databases/$(database)/documents/applications/$(incoming().applicationId)).data.customerId == incoming().customerId
+          )
+        );
+
+      allow update: if isVerified() && isValidId(documentId) && isValidDocument(incoming())
+        && incoming().documentId == existing().documentId
+        && incoming().applicationId == existing().applicationId
+        && incoming().customerId == existing().customerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isDocStaff()
+          || (
+            existing().customerUid == request.auth.uid
+            && incoming().customerUid == existing().customerUid
+            && incoming().uploadedByUid == request.auth.uid
+            && incoming().status == 'Uploaded'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'fileName', 'mimeType', 'fileSize', 'storageType',
+              'storagePath', 'malwareScanStatus', 'currentVersion', 'uploadedByUid', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(documentId);
+
+      // Version history subcollection enforcing Master Gate parent ownership
+      match /versions/{versionId} {
+        allow get: if isSignedIn() && isValidId(documentId) && isValidId(versionId)
+          && (
+            isAnyStaff()
+            || get(/databases/$(database)/documents/documents/$(documentId)).data.customerUid == request.auth.uid
+          );
+        allow list: if isSignedIn() && isValidId(documentId)
+          && (
+            isAnyStaff()
+            || resource.data.customerUid == request.auth.uid
+          );
+
+        allow create: if isVerified() && isValidId(documentId) && isValidId(versionId)
+          && isValidDocumentVersion(incoming())
+          && incoming().uploadedByUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/documents/$(documentId))
+          && (
+            isDocStaff()
+            || (
+              get(/databases/$(database)/documents/documents/$(documentId)).data.customerUid == request.auth.uid
+              && incoming().customerUid == request.auth.uid
+            )
+          );
+
+        allow update, delete: if false;
+      }
+    }
+
+    // 6. tasks: Internal task management for staff
+    match /tasks/{taskId} {
+      allow get: if isAnyStaff() && isValidId(taskId);
+      allow list: if isAnyStaff();
+
+      allow create: if isAnyStaff() && isValidId(taskId) && isValidTask(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAnyStaff() && isValidId(taskId) && isValidTask(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            existing().status != 'Completed'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'completionNotes', 'priority', 'dueDate', 'description', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(taskId);
+    }
+
+    // 7. invoices: Managed by Finance/Admin; customers can read their own invoices only
+    match /invoices/{invoiceId} {
+      allow get: if isSignedIn() && isValidId(invoiceId)
+        && (isAnyStaff() || existing().customerUid == request.auth.uid);
+      allow list: if isSignedIn()
+        && (isAnyStaff() || resource.data.customerUid == request.auth.uid);
+
+      allow create: if isFinanceStaff() && isValidId(invoiceId) && isValidInvoice(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/customers/$(incoming().customerId));
+
+      allow update: if isFinanceStaff() && isValidId(invoiceId) && isValidInvoice(incoming())
+        && incoming().invoiceNumber == existing().invoiceNumber
+        && incoming().customerId == existing().customerId
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'serviceDescription', 'professionalServiceFee', 'gstAmount', 'estimatedGovFeeNote',
+          'totalAmount', 'paidAmount', 'refundedAmount', 'status', 'dueDate', 'customerUid', 'updatedAt'
+        ]);
+
+      allow delete: if isSuperAdmin() && isValidId(invoiceId);
+    }
+
+    // 8. payments: Append-only financial ledger managed by Finance/Admin; customers read own
+    match /payments/{paymentId} {
+      allow get: if isSignedIn() && isValidId(paymentId)
+        && (isFinanceStaff() || isAdmin() || existing().customerUid == request.auth.uid);
+      allow list: if isSignedIn()
+        && (isFinanceStaff() || isAdmin() || resource.data.customerUid == request.auth.uid);
+
+      allow create: if isFinanceStaff() && isValidId(paymentId) && isValidPayment(incoming())
+        && incoming().recordedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/invoices/$(incoming().invoiceId));
+
+      allow update, delete: if false;
+    }
+
+    // 9. notifications: Reminders & Customer support requests
+    match /notifications/{notificationId} {
+      allow get: if isSignedIn() && isValidId(notificationId)
+        && (isAnyStaff() || existing().recipientUid == request.auth.uid || existing().createdByUid == request.auth.uid);
+      allow list: if isSignedIn()
+        && (isAnyStaff() || resource.data.recipientUid == request.auth.uid || resource.data.createdByUid == request.auth.uid);
+
+      allow create: if isVerified() && isValidId(notificationId) && isValidNotification(incoming())
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && (
+          isAnyStaff()
+          || (incoming().kind == 'Support Request' && incoming().recipientUid == request.auth.uid)
+        );
+
+      allow update: if isVerified() && isValidId(notificationId) && isValidNotification(incoming())
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && (
+          isAnyStaff()
+          || (
+            existing().recipientUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['read'])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(notificationId);
+    }
+
+    // 10. auditLogs: Immutable append-only compliance log
+    match /auditLogs/{logId} {
+      allow get: if isAdmin() && isValidId(logId);
+      allow list: if isAdmin();
+
+      allow create: if isVerified() && isValidId(logId) && isValidAuditLog(incoming())
+        && incoming().createdAt == request.time;
+
+      allow update, delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Phase 4 Collection Rules
+    // -------------------------------------------------------------------------
+
+    // 11. complianceEvents: Admin-configured deadlines; customers read own only
+    match /complianceEvents/{eventId} {
+      allow get: if isSignedIn() && isValidId(eventId)
+        && (isAnyStaff() || existing().customerUid == request.auth.uid);
+      allow list: if isSignedIn()
+        && (isAnyStaff() || resource.data.customerUid == request.auth.uid);
+
+      allow create: if isComplianceStaff() && isValidId(eventId) && isValidComplianceEvent(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isComplianceStaff() && isValidId(eventId) && isValidComplianceEvent(incoming())
+        && incoming().eventId == existing().eventId
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isComplianceStaff() && isValidId(eventId);
+    }
+
+    // 12. annualReturns: Draft & verified official submission tracking; customers read own only
+    match /annualReturns/{returnId} {
+      allow get: if isSignedIn() && isValidId(returnId)
+        && (isAnyStaff() || existing().customerUid == request.auth.uid);
+      allow list: if isSignedIn()
+        && (isAnyStaff() || resource.data.customerUid == request.auth.uid);
+
+      allow create: if isDocStaff() && isValidId(returnId) && isValidAnnualReturn(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (incoming().status != 'Officially Submitted' || isComplianceStaff());
+
+      allow update: if isDocStaff() && isValidId(returnId) && isValidAnnualReturn(incoming())
+        && incoming().returnId == existing().returnId
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (incoming().status != 'Officially Submitted' || isComplianceStaff());
+
+      allow delete: if isAdmin() && isValidId(returnId);
+    }
+
+    // 13. documentReviews: AI-assisted preliminary document checks reviewed by staff
+    match /documentReviews/{reviewId} {
+      allow get: if isSignedIn() && isValidId(reviewId)
+        && (isAnyStaff() || (existing().sharedWithCustomer == true && existing().customerUid == request.auth.uid));
+      allow list: if isSignedIn()
+        && (isAnyStaff() || (resource.data.sharedWithCustomer == true && resource.data.customerUid == request.auth.uid));
+
+      allow create: if isDocStaff() && isValidId(reviewId) && isValidDocumentReview(incoming())
+        && incoming().checkedByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isDocStaff() && isValidId(reviewId) && isValidDocumentReview(incoming())
+        && incoming().reviewId == existing().reviewId
+        && incoming().checkedByUid == existing().checkedByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isAdmin() && isValidId(reviewId);
+    }
+
+    // 14. regulatoryLibrary: Publicly browsable non-PII regulatory references; staff-only reference files
+    match /regulatoryLibrary/{docId} {
+      allow get: if isValidId(docId);
+      allow list: if true;
+
+      allow create: if isComplianceStaff() && isValidId(docId) && isValidRegulatoryDoc(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isComplianceStaff() && isValidId(docId) && isValidRegulatoryDoc(incoming())
+        && incoming().docId == existing().docId
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isAdmin() && isValidId(docId);
+
+      // Staff-only uploaded reference document files
+      match /files/{fileId} {
+        allow get: if isAnyStaff() && isValidId(docId) && isValidId(fileId);
+        allow list: if isAnyStaff() && isValidId(docId);
+
+        allow create: if isComplianceStaff() && isValidId(docId) && isValidId(fileId)
+          && isValidRegulatoryRefFile(incoming())
+          && incoming().uploadedByUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/regulatoryLibrary/$(docId));
+
+        allow update: if false;
+        allow delete: if isAdmin() && isValidId(docId) && isValidId(fileId);
+      }
+    }
+
+    // 15. feeCalculatorRecords: Saved estimates for signed-in users & staff analytics
+    match /feeCalculatorRecords/{recordId} {
+      allow get: if isSignedIn() && isValidId(recordId)
+        && (isAnyStaff() || existing().customerUid == request.auth.uid);
+      allow list: if isSignedIn()
+        && (isAnyStaff() || resource.data.customerUid == request.auth.uid);
+
+      allow create: if isVerified() && isValidId(recordId) && isValidFeeCalculatorRecord(incoming())
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && (isAnyStaff() || incoming().customerUid == request.auth.uid);
+
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(recordId);
+    }
+
+    // 16. serviceFeeSettings: Publicly readable non-PII EPR Bazaar service charge settings; Admin/Finance write
+    match /serviceFeeSettings/{serviceKey} {
+      allow get: if isValidId(serviceKey);
+      allow list: if true;
+
+      allow create: if (isAdmin() || isFinanceStaff()) && isValidId(serviceKey) && isValidServiceFeeSetting(incoming())
+        && incoming().serviceKey == serviceKey
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time;
+
+      allow update: if (isAdmin() || isFinanceStaff()) && isValidId(serviceKey) && isValidServiceFeeSetting(incoming())
+        && incoming().serviceKey == existing().serviceKey
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isAdmin() && isValidId(serviceKey);
+    }
+
+    // 17. serviceQuotations: Customer assistance quotation requests & Admin/Finance quotes
+    match /serviceQuotations/{quotationId} {
+      allow get: if isSignedIn() && isValidId(quotationId)
+        && (isAnyStaff() || existing().customerUid == request.auth.uid);
+      allow list: if isSignedIn()
+        && (isAnyStaff() || resource.data.customerUid == request.auth.uid);
+
+      allow create: if isVerified() && isValidId(quotationId) && isValidServiceQuotation(incoming())
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isFinanceStaff() || isAdmin()
+          || (
+            incoming().customerUid == request.auth.uid
+            && incoming().status == 'Requested'
+            && (!('eprServiceChargeInr' in incoming()) || incoming().eprServiceChargeInr == null)
+            && (!('totalServiceQuotationInr' in incoming()) || incoming().totalServiceQuotationInr == null)
+          )
+        );
+
+      allow update: if (isFinanceStaff() || isAdmin()) && isValidId(quotationId) && isValidServiceQuotation(incoming())
+        && incoming().quotationNumber == existing().quotationNumber
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isAdmin() && isValidId(quotationId);
+    }
+  }
+}

@@ -1,0 +1,800 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user account profile mapping Firebase Auth UID to role and optional customer link.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": {
+          "type": "string",
+          "enum": [
+            "SUPER_ADMIN",
+            "ADMIN",
+            "COMPLIANCE_MANAGER",
+            "DOCUMENTATION_EXECUTIVE",
+            "CUSTOMER_SUPPORT",
+            "FINANCE_MANAGER",
+            "CUSTOMER"
+          ]
+        },
+        "active": { "type": "boolean" },
+        "twoFactorEnabled": { "type": "boolean" },
+        "twoFactorSecret": { "type": "string", "maxLength": 64 },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "active", "createdAt", "updatedAt"]
+    },
+    "Employee": {
+      "title": "Employee",
+      "description": "Authorized internal Nyanvi EcoClean staff directory and RBAC role assignments.",
+      "type": "object",
+      "properties": {
+        "employeeId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "uid": { "type": "string", "maxLength": 128 },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "role": {
+          "type": "string",
+          "enum": [
+            "SUPER_ADMIN",
+            "ADMIN",
+            "COMPLIANCE_MANAGER",
+            "DOCUMENTATION_EXECUTIVE",
+            "CUSTOMER_SUPPORT",
+            "FINANCE_MANAGER"
+          ]
+        },
+        "department": { "type": "string", "maxLength": 80 },
+        "active": { "type": "boolean" },
+        "twoFactorRequired": { "type": "boolean" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["employeeId", "fullName", "email", "role", "active", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Customer": {
+      "title": "Customer",
+      "description": "Staff-created customer record (never created automatically by public WhatsApp lead forms).",
+      "type": "object",
+      "properties": {
+        "customerId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "customerUid": { "type": "string", "maxLength": 128 },
+        "companyName": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "contactPerson": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "mobileNumber": { "type": "string", "minLength": 8, "maxLength": 32 },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "gstNumber": { "type": "string", "maxLength": 20 },
+        "panNumber": { "type": "string", "maxLength": 20 },
+        "businessType": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "state": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "district": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "city": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "registrationCategory": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "assignedExecutiveId": { "type": "string", "maxLength": 128 },
+        "assignedExecutiveName": { "type": "string", "maxLength": 120 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "customerId",
+        "companyName",
+        "contactPerson",
+        "mobileNumber",
+        "email",
+        "businessType",
+        "state",
+        "district",
+        "city",
+        "registrationCategory",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Application": {
+      "title": "Application",
+      "description": "Central SWM application tracking record separating internal assistance workflow from official government authority status.",
+      "type": "object",
+      "properties": {
+        "applicationId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "customerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "customerUid": { "type": "string", "maxLength": 128 },
+        "companyName": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "state": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "applicationCategory": {
+          "type": "string",
+          "enum": [
+            "Bulk Waste Generator",
+            "Waste Processing Facility",
+            "MRF",
+            "RDF",
+            "Composting Facility",
+            "Biogas / CBG",
+            "Waste-to-Energy",
+            "Integrated SWM",
+            "Other"
+          ]
+        },
+        "assignedExecutiveId": { "type": "string", "maxLength": 128 },
+        "assignedExecutiveName": { "type": "string", "maxLength": 120 },
+        "targetCompletionDate": { "type": "string", "maxLength": 32 },
+        "internalNotes": { "type": "string", "maxLength": 4000 },
+        "status": {
+          "type": "string",
+          "enum": [
+            "New Enquiry",
+            "Customer Created",
+            "Documentation Pending",
+            "Documents Received",
+            "Under Internal Review",
+            "Correction Required",
+            "Ready for Customer Confirmation",
+            "Ready for Official Submission",
+            "Submitted to Government Authority",
+            "Under Official Authority Review",
+            "Officially Approved",
+            "Officially Rejected",
+            "Assistance Completed"
+          ]
+        },
+        "statusTrack": {
+          "type": "string",
+          "enum": ["Internal Assistance", "Official Authority"]
+        },
+        "officialEvidenceRef": { "type": "string", "maxLength": 300 },
+        "officialEvidenceNote": { "type": "string", "maxLength": 1000 },
+        "checklist": { "type": "array" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "applicationId",
+        "customerId",
+        "companyName",
+        "state",
+        "applicationCategory",
+        "status",
+        "statusTrack",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DocumentRecord": {
+      "title": "DocumentRecord",
+      "description": "Private customer compliance document metadata, verification status, scan status, and version counter.",
+      "type": "object",
+      "properties": {
+        "documentId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "applicationId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "customerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "customerUid": { "type": "string", "maxLength": 128 },
+        "companyName": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "category": {
+          "type": "string",
+          "enum": [
+            "PAN Card",
+            "GST Certificate",
+            "CIN Certificate",
+            "Company Incorporation Certificate",
+            "Address Proof",
+            "Authorization Letter",
+            "Consent to Establish",
+            "Consent to Operate",
+            "SPCB/PCC Authorization",
+            "Environmental Clearance",
+            "Facility Layout",
+            "Machinery Details",
+            "Waste Management Agreement",
+            "Other Supporting Documents"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "Not Uploaded",
+            "Uploaded",
+            "Under Review",
+            "Verified",
+            "Correction Required",
+            "Rejected"
+          ]
+        },
+        "fileName": { "type": "string", "maxLength": 240 },
+        "mimeType": { "type": "string", "maxLength": 120 },
+        "fileSize": { "type": "number" },
+        "storageType": { "type": "string", "enum": ["firebase_storage", "private_vault", "none"] },
+        "storagePath": { "type": "string", "maxLength": 400 },
+        "malwareScanStatus": { "type": "string", "enum": ["Pending Scan", "Verified Clean", "Flagged"] },
+        "currentVersion": { "type": "number" },
+        "internalComments": { "type": "string", "maxLength": 2000 },
+        "customerFeedback": { "type": "string", "maxLength": 1000 },
+        "uploadedByUid": { "type": "string", "maxLength": 128 },
+        "verifiedByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "documentId",
+        "applicationId",
+        "customerId",
+        "companyName",
+        "category",
+        "status",
+        "storageType",
+        "malwareScanStatus",
+        "currentVersion",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DocumentVersion": {
+      "title": "DocumentVersion",
+      "description": "Immutable version snapshot of an uploaded compliance document.",
+      "type": "object",
+      "properties": {
+        "versionNumber": { "type": "number" },
+        "fileName": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "mimeType": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "fileSize": { "type": "number" },
+        "storageType": { "type": "string", "enum": ["firebase_storage", "private_vault"] },
+        "storagePath": { "type": "string", "maxLength": 400 },
+        "vaultDataUrl": { "type": "string", "maxLength": 950000 },
+        "uploadedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "uploadedByName": { "type": "string", "maxLength": 120 },
+        "customerUid": { "type": "string", "maxLength": 128 },
+        "note": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["versionNumber", "fileName", "mimeType", "fileSize", "storageType", "uploadedByUid", "createdAt"]
+    },
+    "Task": {
+      "title": "Task",
+      "description": "Internal task assigned to staff for application processing and compliance reminders.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "applicationId": { "type": "string", "maxLength": 128 },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "assignedToUid": { "type": "string", "maxLength": 128 },
+        "assignedToName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "priority": { "type": "string", "enum": ["Low", "Medium", "High", "Urgent"] },
+        "dueDate": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "status": {
+          "type": "string",
+          "enum": ["Pending", "In Progress", "Waiting for Customer", "Completed"]
+        },
+        "completionNotes": { "type": "string", "maxLength": 2000 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "assignedToName", "priority", "dueDate", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Invoice": {
+      "title": "Invoice",
+      "description": "Internal EPR Bazaar professional service fee invoice clearly distinguished from government statutory fees.",
+      "type": "object",
+      "properties": {
+        "invoiceNumber": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "customerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "customerUid": { "type": "string", "maxLength": 128 },
+        "applicationId": { "type": "string", "maxLength": 128 },
+        "companyName": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "serviceDescription": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "professionalServiceFee": { "type": "number" },
+        "gstAmount": { "type": "number" },
+        "estimatedGovFeeNote": { "type": "number" },
+        "totalAmount": { "type": "number" },
+        "paidAmount": { "type": "number" },
+        "refundedAmount": { "type": "number" },
+        "status": { "type": "string", "enum": ["Pending", "Partially Paid", "Paid", "Refunded"] },
+        "dueDate": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "invoiceNumber",
+        "customerId",
+        "companyName",
+        "serviceDescription",
+        "professionalServiceFee",
+        "gstAmount",
+        "totalAmount",
+        "paidAmount",
+        "refundedAmount",
+        "status",
+        "dueDate",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Payment": {
+      "title": "Payment",
+      "description": "Recorded professional service fee payment or refund linked to an internal invoice.",
+      "type": "object",
+      "properties": {
+        "invoiceId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "invoiceNumber": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "customerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "customerUid": { "type": "string", "maxLength": 128 },
+        "companyName": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "entryType": { "type": "string", "enum": ["Payment", "Refund"] },
+        "amount": { "type": "number" },
+        "paymentMode": { "type": "string", "enum": ["Bank Transfer / NEFT", "UPI", "Cheque", "Card", "Other"] },
+        "referenceNo": { "type": "string", "maxLength": 120 },
+        "paymentDate": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "recordedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "invoiceId",
+        "invoiceNumber",
+        "customerId",
+        "companyName",
+        "entryType",
+        "amount",
+        "paymentMode",
+        "paymentDate",
+        "recordedBy",
+        "createdAt"
+      ]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "Notifications, compliance reminders, and customer support requests.",
+      "type": "object",
+      "properties": {
+        "recipientUid": { "type": "string", "maxLength": 128 },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "applicationId": { "type": "string", "maxLength": 128 },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "Status Update",
+            "Document Request",
+            "Compliance Reminder",
+            "Support Request",
+            "Payment Reminder",
+            "Annual Return Update",
+            "Quotation Update",
+            "Deadline Alert"
+          ]
+        },
+        "title": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "read": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["Open", "Resolved"] },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["kind", "title", "message", "read", "status", "createdByUid", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Append-only security and compliance audit trail.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorEmail": { "type": "string", "maxLength": 200 },
+        "actorRole": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "action": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "entityType": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "entityId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "actorRole", "action", "entityType", "entityId", "summary", "createdAt"]
+    },
+    "ComplianceEvent": {
+      "title": "ComplianceEvent",
+      "description": "Admin-configured compliance calendar deadline linked to a customer and optional application.",
+      "type": "object",
+      "properties": {
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "category": {
+          "type": "string",
+          "enum": [
+            "BWG Registration",
+            "SWM Registration",
+            "Annual Returns",
+            "Authorization Renewals",
+            "Consent Renewals",
+            "Document Updates"
+          ]
+        },
+        "priority": { "type": "string", "enum": ["Low", "Medium", "High", "Urgent"] },
+        "dueDate": { "type": "string", "minLength": 10, "maxLength": 32 },
+        "financialYear": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "customerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "customerUid": { "type": "string", "maxLength": 128 },
+        "companyName": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "applicationId": { "type": "string", "maxLength": 128 },
+        "assignedStaffUid": { "type": "string", "maxLength": 128 },
+        "assignedStaffName": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["Upcoming", "Overdue", "Completed"] },
+        "notificationSourceRef": { "type": "string", "maxLength": 300 },
+        "notes": { "type": "string", "maxLength": 2000 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "eventId",
+        "title",
+        "category",
+        "priority",
+        "dueDate",
+        "financialYear",
+        "customerId",
+        "companyName",
+        "status",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AnnualReturn": {
+      "title": "AnnualReturn",
+      "description": "SWM Annual Return preparation, internal review, draft PDF summary, and verified official submission tracking.",
+      "type": "object",
+      "properties": {
+        "returnId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "customerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "customerUid": { "type": "string", "maxLength": 128 },
+        "companyName": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "applicationId": { "type": "string", "maxLength": 128 },
+        "financialYear": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "entityCategory": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "wasteGeneratedMT": { "type": "number" },
+        "wasteProcessedMT": { "type": "number" },
+        "wasteRecycledMT": { "type": "number" },
+        "wasteDisposedMT": { "type": "number" },
+        "otherWasteDetails": { "type": "string", "maxLength": 2000 },
+        "supportingDocIds": { "type": "array" },
+        "status": {
+          "type": "string",
+          "enum": [
+            "Draft In Progress",
+            "Under Internal Review",
+            "Correction Required",
+            "Draft Ready for Customer Review",
+            "Ready for Official Filing",
+            "Officially Submitted"
+          ]
+        },
+        "isDraft": { "type": "boolean" },
+        "officialEvidenceRef": { "type": "string", "maxLength": 300 },
+        "officialSubmissionDate": { "type": "string", "maxLength": 32 },
+        "internalReviewNotes": { "type": "string", "maxLength": 2000 },
+        "customerReviewNotes": { "type": "string", "maxLength": 2000 },
+        "assignedExecutiveName": { "type": "string", "maxLength": 120 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "returnId",
+        "customerId",
+        "companyName",
+        "financialYear",
+        "entityCategory",
+        "wasteGeneratedMT",
+        "wasteProcessedMT",
+        "wasteRecycledMT",
+        "wasteDisposedMT",
+        "status",
+        "isDraft",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DocumentReview": {
+      "title": "DocumentReview",
+      "description": "Preliminary AI-assisted document inspection record requiring mandatory human staff verification.",
+      "type": "object",
+      "properties": {
+        "reviewId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "customerUid": { "type": "string", "maxLength": 128 },
+        "companyName": { "type": "string", "maxLength": 180 },
+        "applicationId": { "type": "string", "maxLength": 128 },
+        "linkedDocumentId": { "type": "string", "maxLength": 128 },
+        "fileName": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "mimeType": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "fileSize": { "type": "number" },
+        "expectedCategory": { "type": "string", "maxLength": 120 },
+        "detectedDocumentType": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "confidenceNote": { "type": "string", "maxLength": 1000 },
+        "extractedTextSummary": { "type": "string", "maxLength": 6000 },
+        "keyFields": { "type": "array" },
+        "findings": { "type": "array" },
+        "overallStatus": {
+          "type": "string",
+          "enum": ["Preliminary AI Check Complete", "Staff Verified", "Correction Required"]
+        },
+        "reviewerNotes": { "type": "string", "maxLength": 2000 },
+        "sharedWithCustomer": { "type": "boolean" },
+        "checkedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "checkedByName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "reviewedByUid": { "type": "string", "maxLength": 128 },
+        "reviewedByName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "reviewId",
+        "fileName",
+        "mimeType",
+        "fileSize",
+        "detectedDocumentType",
+        "overallStatus",
+        "sharedWithCustomer",
+        "checkedByUid",
+        "checkedByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RegulatoryDocument": {
+      "title": "RegulatoryDocument",
+      "description": "Searchable SWM regulatory reference entry curated by authorized compliance staff.",
+      "type": "object",
+      "properties": {
+        "docId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 320 },
+        "category": {
+          "type": "string",
+          "enum": [
+            "Solid Waste Management Rules, 2026",
+            "BWG Compliance",
+            "Waste Processing Facility Requirements",
+            "Annual Return Guidance",
+            "CPCB Guidelines",
+            "State Pollution Control Board Guidance",
+            "Official Forms and Notifications"
+          ]
+        },
+        "issuingAuthority": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "publicationDate": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "verifiedEffectiveDate": { "type": "string", "maxLength": 120 },
+        "officialSourceUrl": { "type": "string", "maxLength": 500 },
+        "lastReviewedDate": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "status": { "type": "string", "enum": ["Current", "Superseded", "Draft"] },
+        "verificationNotice": { "type": "string", "maxLength": 500 },
+        "summary": { "type": "string", "maxLength": 2000 },
+        "hasStaffReferenceFile": { "type": "boolean" },
+        "referenceFileName": { "type": "string", "maxLength": 240 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "docId",
+        "title",
+        "category",
+        "issuingAuthority",
+        "publicationDate",
+        "lastReviewedDate",
+        "status",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RegulatoryReferenceFile": {
+      "title": "RegulatoryReferenceFile",
+      "description": "Staff-only uploaded reference document linked to a Regulatory Library entry.",
+      "type": "object",
+      "properties": {
+        "fileName": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "mimeType": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "fileSize": { "type": "number" },
+        "storageType": { "type": "string", "enum": ["firebase_storage", "private_vault"] },
+        "storagePath": { "type": "string", "maxLength": 400 },
+        "vaultDataUrl": { "type": "string", "maxLength": 950000 },
+        "uploadedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "uploadedByName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["fileName", "mimeType", "fileSize", "storageType", "uploadedByUid", "createdAt"]
+    },
+    "FeeCalculatorRecord": {
+      "title": "FeeCalculatorRecord",
+      "description": "Saved SWM Registration Fee Calculator result for signed-in users and usage reporting.",
+      "type": "object",
+      "properties": {
+        "recordId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "customerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "companyName": { "type": "string", "maxLength": 180 },
+        "entityGroup": { "type": "string", "enum": ["BWG", "PROCESSING_FACILITY", "SANITARY_LANDFILL"] },
+        "entityCategoryLabel": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "inputValue": { "type": "number" },
+        "inputUnit": { "type": "string", "enum": ["kg/day", "TPD"] },
+        "slabLabel": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "manualVerificationRequired": { "type": "boolean" },
+        "registrationFeeInr": { "type": "number" },
+        "annualProcessingFeeInr": { "type": "number" },
+        "totalPortalFeeInr": { "type": "number" },
+        "amendmentFeePerTypeInr": { "type": "number" },
+        "guidelineSource": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "recordId",
+        "customerUid",
+        "entityGroup",
+        "entityCategoryLabel",
+        "inputValue",
+        "inputUnit",
+        "slabLabel",
+        "manualVerificationRequired",
+        "registrationFeeInr",
+        "annualProcessingFeeInr",
+        "totalPortalFeeInr",
+        "amendmentFeePerTypeInr",
+        "guidelineSource",
+        "createdByUid",
+        "createdAt"
+      ]
+    },
+    "ServiceFeeSetting": {
+      "title": "ServiceFeeSetting",
+      "description": "Admin-configurable EPR Bazaar private professional assistance fee settings (kept strictly separate from CPCB portal fees).",
+      "type": "object",
+      "properties": {
+        "serviceKey": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "serviceName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "fixedServiceChargeInr": { "type": ["number", "null"] },
+        "gstPercent": { "type": ["number", "null"] },
+        "customQuotationRequired": { "type": "boolean" },
+        "serviceDescription": { "type": "string", "maxLength": 1000 },
+        "active": { "type": "boolean" },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "serviceKey",
+        "serviceName",
+        "customQuotationRequired",
+        "active",
+        "updatedBy",
+        "updatedAt"
+      ]
+    },
+    "ServiceQuotation": {
+      "title": "ServiceQuotation",
+      "description": "Customer EPR Bazaar professional assistance quotation requests and admin quotes (separate from CPCB fees).",
+      "type": "object",
+      "properties": {
+        "quotationNumber": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "customerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "companyName": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "contactEmail": { "type": "string", "maxLength": 200 },
+        "contactPhone": { "type": "string", "maxLength": 32 },
+        "serviceName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "calculatorSummary": { "type": "string", "maxLength": 1000 },
+        "estimatedPortalFeeInr": { "type": "number" },
+        "eprServiceChargeInr": { "type": ["number", "null"] },
+        "gstPercent": { "type": "number" },
+        "gstAmountInr": { "type": "number" },
+        "totalServiceQuotationInr": { "type": ["number", "null"] },
+        "status": {
+          "type": "string",
+          "enum": ["Requested", "Quoted", "Approved", "Declined", "Converted to Invoice"]
+        },
+        "notes": { "type": "string", "maxLength": 2000 },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "quotationNumber",
+        "customerUid",
+        "companyName",
+        "serviceName",
+        "status",
+        "createdByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Authenticated user role and 2FA settings."
+    },
+    "/employees/{employeeId}": {
+      "schema": { "$ref": "#/entities/Employee" },
+      "description": "Authorized internal staff accounts and RBAC definitions."
+    },
+    "/customers/{customerId}": {
+      "schema": { "$ref": "#/entities/Customer" },
+      "description": "Staff-created customer records."
+    },
+    "/applications/{applicationId}": {
+      "schema": { "$ref": "#/entities/Application" },
+      "description": "SWM registration and compliance assistance applications."
+    },
+    "/documents/{documentId}": {
+      "schema": { "$ref": "#/entities/DocumentRecord" },
+      "description": "Private customer compliance document metadata and verification records."
+    },
+    "/documents/{documentId}/versions/{versionId}": {
+      "schema": { "$ref": "#/entities/DocumentVersion" },
+      "description": "Private version history snapshots for compliance documents."
+    },
+    "/tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/Task" },
+      "description": "Internal staff task assignments and compliance deadlines."
+    },
+    "/invoices/{invoiceId}": {
+      "schema": { "$ref": "#/entities/Invoice" },
+      "description": "Internal EPR Bazaar professional service fee invoices."
+    },
+    "/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/Payment" },
+      "description": "Payment and refund ledger entries linked to invoices."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "Customer notifications, reminders, and support requests."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable append-only security and compliance audit trail."
+    },
+    "/complianceEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/ComplianceEvent" },
+      "description": "Admin-configured compliance calendar deadlines assigned to customers and applications."
+    },
+    "/annualReturns/{returnId}": {
+      "schema": { "$ref": "#/entities/AnnualReturn" },
+      "description": "SWM annual return records, draft summaries, and official filing tracking."
+    },
+    "/documentReviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/DocumentReview" },
+      "description": "AI-assisted preliminary document inspection reports reviewed by staff."
+    },
+    "/regulatoryLibrary/{docId}": {
+      "schema": { "$ref": "#/entities/RegulatoryDocument" },
+      "description": "Searchable SWM regulatory reference library metadata."
+    },
+    "/regulatoryLibrary/{docId}/files/{fileId}": {
+      "schema": { "$ref": "#/entities/RegulatoryReferenceFile" },
+      "description": "Staff-only reference documents attached to regulatory library entries."
+    },
+    "/feeCalculatorRecords/{recordId}": {
+      "schema": { "$ref": "#/entities/FeeCalculatorRecord" },
+      "description": "Saved SWM Registration Fee Calculator estimates."
+    },
+    "/serviceFeeSettings/{serviceKey}": {
+      "schema": { "$ref": "#/entities/ServiceFeeSetting" },
+      "description": "Admin-configurable EPR Bazaar private professional assistance fee settings."
+    },
+    "/serviceQuotations/{quotationId}": {
+      "schema": { "$ref": "#/entities/ServiceQuotation" },
+      "description": "Customer service quotation requests and admin-issued private assistance quotes."
+    }
+  }
+}
