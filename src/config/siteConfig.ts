@@ -25,10 +25,10 @@ export const SITE_CONFIG = {
     phoneHref: 'tel:+917439103014',
     emailDisplay: 'info@eprbazaar.com',
     emailHref: 'mailto:info@eprbazaar.com',
-    whatsappDestination: '9197439103014',
+    whatsappDestination: '917439103014',
     whatsappDisplay: '+91 7439103014',
     whatsappHref:
-      'https://wa.me/9197439103014?text=Hello%20EPR%20Bazaar%20(Nyanvi%20EcoClean%20Private%20Limited)%2C%20I%20would%20like%20assistance%20with%20SWM%20Registration%20via%20SWM.EPRBAZAAR.COM.',
+      'https://wa.me/917439103014?text=Hello%20EPR%20Bazaar%20(Nyanvi%20EcoClean%20Private%20Limited)%2C%20I%20would%20like%20assistance%20with%20SWM%20Registration%20via%20SWM.EPRBAZAAR.COM.',
     officeLocation:
       '4th Floor, Saket Building, 44 Park Street, Mullick Bazar, Kolkata, West Bengal 700016.',
     workingHours: 'Monday to Saturday, 09:30 AM – 06:30 PM IST',

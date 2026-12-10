@@ -39,7 +39,7 @@ export interface AdminSiteSettings {
 const STORAGE_KEY = 'swm_epr_bazaar_admin_settings_v1';
 
 export const DEFAULT_ADMIN_SETTINGS: AdminSiteSettings = {
-  whatsappDestination: '9197439103014',
+  whatsappDestination: '917439103014',
   companyName: 'Nyanvi EcoClean Private Limited',
   businessPhone: '+91 7439103014',
   emailAddress: 'info@eprbazaar.com',

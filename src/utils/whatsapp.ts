@@ -71,7 +71,10 @@ export interface ContactEnquiryData {
  */
 export function sanitizeWhatsAppDestination(input: string): string {
   const digits = input.replace(/\D/g, '');
-  return digits || '9197439103014';
+  if (!digits || digits === '9197439103014') {
+    return '917439103014';
+  }
+  return digits;
 }
 
 /**

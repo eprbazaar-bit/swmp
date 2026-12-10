@@ -113,6 +113,70 @@ const BATCH_TRANSLATE_SCHEMA = {
 
 const inFlightTranslations = new Map<string, Promise<Record<string, string>>>();
 
+const SWM_8D_NARRATION_SCRIPTS: Record<string, string> = {
+  overview:
+    'Welcome to the SWM EPR Bazaar 8D Solid Waste Management Ecosystem. Watch how solid waste flows step by step from source segregation to material recovery, clean energy, and verified annual returns.',
+  d1: 'Stage D1, Start: Source Generation and Three-Stream Segregation. Bulk Waste Generators separate daily waste into wet organic, dry recyclable, and domestic hazardous bins before CPCB portal registration.',
+  d2: 'Stage D2: Collection and GPS Weighment. Compartmentalized vehicles collect segregated streams without mixing, record electronic weighbridge slips, and issue digital handover manifests.',
+  d3: 'Stage D3: Material Recovery Facility. Optical and manual sorting lines separate paper, plastics, metals, and glass into clean recyclable bales connected with our waste channel partner ScrapLine dot in.',
+  d4: 'Stage D4: Aerobic Composting. Clean biodegradable wet waste is stabilized in aerated windrows, screened through fine trommels, and transformed into nutrient-rich organic city compost.',
+  d5: 'Stage D5: Biogas and CBG Biomethanation. High-organic food waste enters sealed anaerobic digester domes to produce biogas, upgraded into clean Compressed Bio-Gas fuel and fermented organic manure.',
+  d6: 'Stage D6: Refuse Derived Fuel Plant. Non-recyclable combustible dry rejects are shredded, dried, and compacted into high-calorific RDF fuel for cement kilns and thermal co-processing.',
+  d7: 'Stage D7: Waste-to-Energy Thermal Power. Controlled high-temperature boilers convert RDF into steam and grid electricity while scrubbers and continuous emission monitoring safeguard air quality.',
+  d8: 'Stage D8, End: Sanitary Landfill and Annual Returns. Only verified non-recoverable inerts enter an engineered lined landfill, closing the cycle with mass-balance reconciliation and SWM Annual Return filing.',
+};
+
+interface CachedStageAudio {
+  audioBase64: string;
+  mimeType: string;
+  scriptText: string;
+}
+
+const MAX_AUDIO_CACHE_SIZE = 210;
+const stageAudioCache = new Map<string, CachedStageAudio>();
+const inFlightStageAudio = new Map<string, Promise<CachedStageAudio>>();
+
+// Module-scope v1beta TTS client (required by @google/genai >= 3.0.0 for speechMetadata & speechConfig)
+let cachedTtsClient: GoogleGenAI | null = null;
+let cachedTtsKey = '';
+
+function getTtsClient(apiKey: string): GoogleGenAI {
+  if (!cachedTtsClient || cachedTtsKey !== apiKey) {
+    cachedTtsKey = apiKey;
+    cachedTtsClient = new GoogleGenAI({
+      apiKey,
+      apiVersion: 'v1beta',
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
+      },
+    });
+  }
+  return cachedTtsClient;
+}
+
+function getCachedStageAudio(key: string): CachedStageAudio | undefined {
+  const hit = stageAudioCache.get(key);
+  if (hit !== undefined) {
+    stageAudioCache.delete(key);
+    stageAudioCache.set(key, hit);
+  }
+  return hit;
+}
+
+function setCachedStageAudio(key: string, value: CachedStageAudio): void {
+  if (stageAudioCache.has(key)) {
+    stageAudioCache.delete(key);
+  } else if (stageAudioCache.size >= MAX_AUDIO_CACHE_SIZE) {
+    const oldestKey = stageAudioCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      stageAudioCache.delete(oldestKey);
+    }
+  }
+  stageAudioCache.set(key, value);
+}
+
 function isQuotaError(err: unknown): boolean {
   if (!err || typeof err !== 'object') return false;
   const e = err as { status?: unknown; code?: unknown; message?: unknown };
@@ -504,6 +568,174 @@ async function startServer() {
       console.error('Translation request failed:', err);
       res.status(500).json({
         error: 'Unable to translate website content right now. Please try again shortly.',
+      });
+    }
+  });
+
+  app.post('/api/swm-stage-audio', async (req, res) => {
+    try {
+      const clientIp =
+        (typeof req.headers['x-forwarded-for'] === 'string'
+          ? req.headers['x-forwarded-for'].split(',')[0]?.trim()
+          : '') ||
+        req.socket.remoteAddress ||
+        'unknown';
+
+      if (!checkTranslateRateLimit(clientIp)) {
+        res.status(429).json({
+          error: 'Too many audio narration requests. Please wait a moment and try again.',
+        });
+        return;
+      }
+
+      const body = req.body as {
+        stageKey?: unknown;
+        languageCode?: unknown;
+      };
+
+      const stageKey =
+        typeof body.stageKey === 'string' ? body.stageKey.trim().toLowerCase() : '';
+      const languageCode =
+        typeof body.languageCode === 'string' ? body.languageCode.trim().toLowerCase() : 'en';
+
+      const englishScript = SWM_8D_NARRATION_SCRIPTS[stageKey];
+      if (!englishScript) {
+        res.status(400).json({ error: 'Invalid 8D ecosystem stage key.' });
+        return;
+      }
+
+      if (languageCode !== 'en' && !TRANSLATION_TARGET_LANGUAGES[languageCode]) {
+        res.status(400).json({ error: 'Unsupported language code.' });
+        return;
+      }
+
+      const cacheKey = `${languageCode}::${stageKey}`;
+      const cached = getCachedStageAudio(cacheKey);
+      if (cached) {
+        res.json({
+          stageKey,
+          languageCode,
+          scriptText: cached.scriptText,
+          mimeType: cached.mimeType,
+          audioBase64: cached.audioBase64,
+        });
+        return;
+      }
+
+      const apiKey = process.env.GEMINI_API_KEY;
+      if (!apiKey) {
+        res.status(503).json({
+          error: 'Voice narration is not configured yet. Please configure GEMINI_API_KEY in secrets.',
+        });
+        return;
+      }
+
+      let pending = inFlightStageAudio.get(cacheKey);
+      if (!pending) {
+        pending = (async (): Promise<CachedStageAudio> => {
+          let spokenScript = englishScript;
+
+          if (languageCode !== 'en') {
+            const existingScript = getCachedTranslation(languageCode, englishScript);
+            if (existingScript) {
+              spokenScript = existingScript;
+            } else {
+              // Batch-translate all 9 narration scripts together in 1 request so D1..D8 stay fast
+              const allScripts = Object.values(SWM_8D_NARRATION_SCRIPTS).filter(
+                (s) => !getCachedTranslation(languageCode, s)
+              );
+              if (allScripts.length > 0) {
+                const translateAi = new GoogleGenAI({
+                  apiKey,
+                  httpOptions: {
+                    headers: { 'User-Agent': 'aistudio-build' },
+                  },
+                });
+                const translatedMap = await runGeminiBatchTranslation(
+                  translateAi,
+                  languageCode,
+                  TRANSLATION_TARGET_LANGUAGES[languageCode],
+                  allScripts
+                );
+                spokenScript = translatedMap[englishScript] || englishScript;
+              } else {
+                spokenScript = getCachedTranslation(languageCode, englishScript) || englishScript;
+              }
+            }
+          }
+
+          const ttsAi = getTtsClient(apiKey);
+          const langLabel =
+            languageCode === 'en'
+              ? 'English (India)'
+              : TRANSLATION_TARGET_LANGUAGES[languageCode];
+
+          const ttsResponse = await ttsAi.models.generateContent({
+            model: 'gemini-3.8-flash-lite-tts',
+            contents: [
+              {
+                role: 'user',
+                parts: [
+                  {
+                    text: spokenScript,
+                    speechMetadata: {
+                      style: `Clear, warm, professional environmental guide speaking naturally in ${langLabel}`,
+                    },
+                  },
+                ],
+              },
+            ],
+            config: {
+              responseModalities: ['AUDIO'],
+              speechConfig: {
+                voiceConfig: {
+                  prebuiltVoiceConfig: { voiceName: 'Kore' },
+                },
+              },
+            },
+          });
+
+          const audioPart = ttsResponse.candidates?.[0]?.content?.parts?.[0]?.inlineData;
+          const base64Audio = audioPart?.data;
+          if (!base64Audio) {
+            throw new Error('Speech synthesis returned empty audio payload.');
+          }
+
+          const result: CachedStageAudio = {
+            audioBase64: base64Audio,
+            mimeType: audioPart?.mimeType || 'audio/wav',
+            scriptText: spokenScript,
+          };
+          setCachedStageAudio(cacheKey, result);
+          return result;
+        })().finally(() => {
+          inFlightStageAudio.delete(cacheKey);
+        });
+
+        inFlightStageAudio.set(cacheKey, pending);
+      }
+
+      const generated = await pending;
+      res.json({
+        stageKey,
+        languageCode,
+        scriptText: generated.scriptText,
+        mimeType: generated.mimeType,
+        audioBase64: generated.audioBase64,
+      });
+    } catch (err) {
+      if (isQuotaError(err)) {
+        const retryAfterSeconds = extractRetrySeconds(err);
+        res.setHeader('Retry-After', String(retryAfterSeconds));
+        res.status(429).json({
+          error: `Voice narration quota reached temporarily. Using browser voice or retry in ${retryAfterSeconds}s.`,
+          retryAfterSeconds,
+        });
+        return;
+      }
+      console.error('Stage audio narration failed:', err);
+      res.status(500).json({
+        error: 'Unable to generate voice narration right now.',
       });
     }
   });
