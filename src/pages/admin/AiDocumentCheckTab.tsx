@@ -147,6 +147,15 @@ export const AiDocumentCheckTab: React.FC<AiDocumentCheckTabProps> = ({
         }),
       });
 
+      const contentType = resp.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        throw new Error(
+          resp.ok
+            ? 'AI document check API returned an unexpected response. Ensure the Node.js server is running.'
+            : `AI document check service unavailable (HTTP ${resp.status}). Ensure the Node.js server and GEMINI_API_KEY are configured.`
+        );
+      }
+
       const payload = (await resp.json()) as {
         error?: string;
         detectedDocumentType?: string;

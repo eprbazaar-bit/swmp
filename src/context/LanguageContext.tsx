@@ -534,6 +534,13 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               continue;
             }
 
+            const contentType = resp.headers.get('content-type') || '';
+            if (!contentType.includes('application/json')) {
+              hadError =
+                'Live translation requires the Node.js server API (/api/translate) to be running.';
+              break;
+            }
+
             const data = (await resp.json()) as {
               translations?: Record<string, string>;
             };

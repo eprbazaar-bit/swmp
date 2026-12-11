@@ -194,6 +194,11 @@ export const CircularEco3DScene: React.FC = () => {
         return null;
       }
 
+      const contentType = resp.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        return null;
+      }
+
       const data = (await resp.json()) as {
         audioBase64?: string;
         mimeType?: string;
